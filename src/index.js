@@ -9,12 +9,12 @@
  */
 
 import { SunLicenseAnalytics } from './analytics.js';
-import { SunLicenseProtection } from './protection.js';
+import { SunLicenseProtection, productIdOption } from './protection.js';
 import { stripTrailing } from './util.js';
 
 export { SunLicenseAnalytics } from './analytics.js';
 export { SunLicenseProtection, Locked, Refused, mask } from './protection.js';
-export const VERSION = '0.2.0';
+export const VERSION = '0.3.0';
 
 /**
  * A SunLicense API client.
@@ -30,11 +30,14 @@ export class SunLicense {
    * @param {string} options.baseUrl  Base URL of your SunLicense instance.
    * @param {string} [options.token]  API token, if your endpoint requires one.
    * @param {number} [options.timeoutMs=10000]  Request timeout in milliseconds.
+   * @param {string} [options.productId]  Your product's id (Product → Settings). Sent with every validate(), so a
+   *   license of another of your products is refused (NOT_FOUND). Set it whenever you sell more than one product.
    */
-  constructor({ baseUrl, token, timeoutMs = 10000 } = {}) {
+  constructor({ baseUrl, token, timeoutMs = 10000, productId } = {}) {
     if (!baseUrl) throw new TypeError('SunLicense: "baseUrl" is required');
     this.baseUrl = stripTrailing(String(baseUrl), '/');
     this.token = token;
+    this.productId = productIdOption(productId);
     this.timeoutMs = timeoutMs;
   }
 
@@ -59,6 +62,7 @@ export class SunLicense {
       // (valid: false) the unlock. Outages change nothing.
       const protection = this._protection;
       const body = { license: licenseKey, ...context };
+      if (this.productId && body.productId === undefined) body.productId = this.productId;
       if (protection) {
         protection.license(licenseKey, context.fingerprint || context.hwid || context.host || protection.fingerprint);
         for (const [k, v] of Object.entries(protection.validateFields())) if (body[k] === undefined) body[k] = v;
@@ -89,11 +93,12 @@ export class SunLicense {
    * Core unlock, tamper reports, the ownership notice and protected files, with this client's base URL and API key
    * (see SunLicenseProtection). Every later validate() sends its integrity result and keeps or forgets the unlock.
    *
-   * @param {object} [options]  `licenseKey`, `fingerprint`, `product`, `owner`, `terms`, `productCode`, `cacheDirectory`.
+   * @param {object} [options]  `licenseKey`, `fingerprint`, `productId` (default: the client's), `product`, `owner`,
+   *   `terms`, `productCode`, `cacheDirectory`.
    * @returns {SunLicenseProtection}
    */
   protection(options = {}) {
-    this._protection = new SunLicenseProtection({ baseUrl: this.baseUrl, apiKey: this.token, ...options });
+    this._protection = new SunLicenseProtection({ baseUrl: this.baseUrl, apiKey: this.token, productId: this.productId, ...options });
     return this._protection;
   }
 
