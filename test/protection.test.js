@@ -251,3 +251,48 @@ test('client.validate sends integrity and keeps or forgets the unlock', async ()
     globalThis.fetch = realFetch;
   }
 });
+
+// D416: a check naming its product refuses another product's license; offline files must be for the same product.
+test('productId: sent with every check, another product\'s offline file refused, typos fail fast', async () => {
+  const mine = '6f1c1f9e-6d53-4a43-9d0e-0d7cbe8a4c11';
+  const theirs = '0b3b8b8e-1f0a-4d43-8f5e-5e3e2b2d9a77';
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const pub = publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+  const lic = (payload) => {
+    const bytes = Buffer.from(JSON.stringify(payload));
+    return bytes.toString('base64url') + '.' + crypto.sign(null, bytes, privateKey).toString('base64url');
+  };
+  const base = { format: 'sunlicense-offline/1', licenseKey: KEY, issuedAt: '2025-11-01T00:00:00Z', unlock: UNLOCK };
+  const at = (productId) => make({ clock: { t: Date.parse('2025-11-10T00:00:00Z') }, options: { cacheDirectory: null, productId } }).p;
+
+  assert.deepEqual(at(mine).validateFields(), { productId: mine });
+  assert.equal(at(mine).acceptOffline(lic({ ...base, productId: theirs }), pub), false, 'another product');
+  assert.equal(at(mine).acceptOffline(lic(base), pub), false, 'no product in the file');
+  assert.equal(at(mine).acceptOffline(lic({ ...base, productId: mine.toUpperCase() }), pub), true);
+  // Without the setting, files are taken as before and nothing extra is sent.
+  assert.equal(at(undefined).acceptOffline(lic({ ...base, productId: theirs }), pub), true);
+  assert.deepEqual(at(undefined).validateFields(), {});
+  assert.throws(() => at('my-plugin'), TypeError);
+  assert.throws(() => new SunLicense({ baseUrl: 'https://x.test', productId: 'my-plugin' }), TypeError);
+
+  // The client sends it on every validate(), with or without protection, and passes it to protection().
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return { ok: false, status: 404, json: async () => ({ valid: false, code: 'NOT_FOUND', detail: 'License key not recognised for this product' }) };
+  };
+  try {
+    const client = new SunLicense({ baseUrl: 'https://api.example.test', token: 'sk_test', productId: ` ${mine} ` });
+    assert.equal((await client.validate(KEY)).valid, false);
+    assert.equal(sent[0].productId, mine);
+    const p = client.protection({ cacheDirectory: tmpDir(), machine: () => 'host-a' });
+    assert.equal(p.productId, mine);
+    await client.validate(KEY, { fingerprint: 'machine-1' });
+    assert.equal(sent[1].productId, mine);
+    await new SunLicense({ baseUrl: 'https://api.example.test' }).validate(KEY);
+    assert.equal(sent[2].productId, undefined);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

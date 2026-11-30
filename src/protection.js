@@ -7,6 +7,7 @@
  * const protection = client.protection({
  *   licenseKey, fingerprint: machineId,
  *   product: 'My Bot', owner: 'Example Studio', terms: 'https://example.com/terms',
+ *   productId: '6f1c1f9e-…',          // Product → Settings: refuses a license of your other products
  *   productCode: 'my-bot',            // for protected files
  *   cacheDirectory: './data',         // where the 7-day unlock cache lives
  * });
@@ -165,6 +166,15 @@ export function machineId() {
   return digest(Buffer.from(raw, 'utf8'));
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The product id, trimmed, or null; throws TypeError when it isn't a UUID (a typo fails at start-up, not on every check). */
+export function productIdOption(value) {
+  const id = trim(value);
+  if (id != null && !UUID.test(id)) throw new TypeError(`SunLicense: productId must be the product's id (a UUID), got "${id}"`);
+  return id;
+}
+
 function validKeyLength(k) {
   return k.length === 16 || k.length === 24 || k.length === 32;
 }
@@ -176,6 +186,8 @@ export class SunLicenseProtection {
    * @param {string} [options.apiKey]  Your API key (protected files).
    * @param {string} [options.licenseKey]  The license key this install checks with.
    * @param {string} [options.fingerprint]  The machine id it checks with.
+   * @param {string} [options.productId]  The product's id in SunLicense (Product → Settings). Sent with every license
+   *   check, so SunLicense answers NOT_FOUND for a license of another of your products, and checked in offline files.
    * @param {string} [options.productCode]  The product's code in SunLicense (protected files).
    * @param {string} [options.product]  Product name for notice().
    * @param {string} [options.owner]  Owner (seller) name for notice().
@@ -187,6 +199,7 @@ export class SunLicenseProtection {
     this.apiKey = trim(options.apiKey);
     this.licenseKey = trim(options.licenseKey);
     this.fingerprint = trim(options.fingerprint);
+    this.productId = productIdOption(options.productId);
     this.productCode = trim(options.productCode);
     this.productName = trim(options.product);
     this.owner = trim(options.owner);
@@ -263,7 +276,7 @@ export class SunLicenseProtection {
 
   /**
    * Takes the unlock from an offline license file (.lic): checks its Ed25519 signature with the organization's
-   * public key (base64 X.509), that it is for this license key and not expired or past its refresh window. Returns
+   * public key (base64 X.509), that it is for this license key (and for this product, when productId is set) and not expired or past its refresh window. Returns
    * false (and changes nothing) when the file isn't usable or carries no unlock.
    */
   acceptOffline(file, publicKeyBase64) {
@@ -271,6 +284,8 @@ export class SunLicenseProtection {
     if (!payload) return false;
     if (this.licenseKey && typeof payload.licenseKey === 'string'
         && this.licenseKey.toLowerCase() !== payload.licenseKey.trim().toLowerCase()) return false;
+    if (this.productId && !(typeof payload.productId === 'string'
+        && this.productId.toLowerCase() === payload.productId.trim().toLowerCase())) return false; // another product's file
     const now = this._now();
     const at = (s) => (typeof s === 'string' && !Number.isNaN(Date.parse(s)) ? Date.parse(s) : null);
     const issued = at(payload.issuedAt);
@@ -345,9 +360,13 @@ export class SunLicenseProtection {
     return this._integrity;
   }
 
-  /** Fields to add to the next license check's JSON body: integrity and, when modified, integrityDetail. */
+  /**
+   * Fields to add to the next license check's JSON body: productId when set (SunLicense then refuses a license of
+   * another product), integrity and, when modified, integrityDetail.
+   */
   validateFields() {
     const fields = {};
+    if (this.productId) fields.productId = this.productId;
     if (this._integrity) {
       fields.integrity = this._integrity;
       if (this._integrityDetail) fields.integrityDetail = this._integrityDetail;

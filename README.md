@@ -26,6 +26,7 @@ import { SunLicense } from 'sunlicense';
 const client = new SunLicense({
   baseUrl: 'https://your-instance.example.com',
   token: process.env.SUNLICENSE_TOKEN, // optional
+  productId: '6f1c1f9e-6d53-4a43-9d0e-0d7cbe8a4c11', // your product's id (Product → Settings)
 });
 
 const result = await client.validate('LICENCE-KEY-HERE');
@@ -44,6 +45,10 @@ if (result.valid) {
 | `baseUrl` | `string` | — | **Required.** Base URL of your SunLicense instance |
 | `token` | `string` | — | API token, if your endpoint requires one |
 | `timeoutMs` | `number` | `10000` | Request timeout in milliseconds |
+| `productId` | `string` | — | Your product's id (Product → Settings). Sent with every check, so a license of **another of your products** is refused (`NOT_FOUND`, "License key not recognised for this product"). Set it whenever you sell more than one product; a value that isn't a UUID throws at start-up |
+
+Your API key works for every product of your organization, so without `productId` a license of one product
+passes another product's check. Offline license files are checked against it too (`acceptOffline`).
 
 ## Built-in analytics
 
@@ -114,7 +119,8 @@ The [discord.js template](https://github.com/sunlicense-com/example-discord-bot-
   key or the buyer's name.
 - `await protection.protectedFile(name)`: a file uploaded to the product (Standard plan), sent only while the license is valid.
 - `accept(body)` and `protection.validateFields()`: for your own HTTP code; the client does both when you create the protection from it.
-- `acceptOffline(file, publicKey)`: the unlock from a valid [offline license file](https://docs.sunlicense.com/guide/offline-licenses).
+- `acceptOffline(file, publicKey)`: the unlock from a valid [offline license file](https://docs.sunlicense.com/guide/offline-licenses);
+  with `productId` set, a file of another product (or one naming no product) is refused.
 - Only `node:crypto`: Node 18+, Bun, Deno and FiveM's server JavaScript.
 
 Honest limit: someone with a valid license can still extract the unlock and patch their copy; that copy then fails
@@ -138,6 +144,8 @@ SunLicense also provides clients for **Java**, **PHP**, **Python** and **Lua**.
 
 ## Changelog
 
+- **0.3.0**: `productId` (client and `protection()` option): sent with every check so a license of another of your
+  products is refused, and checked in offline license files.
 - **0.2.0**: core unlock, tamper reports, the ownership notice and protected files: `client.protection()`, `SunLicenseProtection`.
 - **0.1.0**: built-in product analytics (opt-out), feature usage and custom charts: `client.analytics()`, `SunLicense.analytics()`.
 
